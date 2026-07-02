@@ -1,0 +1,32 @@
+inherit_gem:
+  rubocop-legion: config/lex.yml
+
+# This repo parses Graph JSON with the stdlib JSON (string keys) via the
+# 202-inclusive handle_graph_response, not Legion::JSON.load (symbol keys).
+Legion/Framework/ApiStringKeys:
+  Enabled: false
+
+# The mailbox_poller defines enabled?/store_traces? with cheap settings +
+# defined? checks only.
+Legion/Extension/ActorEnabledSideEffects:
+  Enabled: false
+
+# The mailbox_poller overrides `def time` as an instance method, not via the
+# class-level DSL call.
+Legion/Extension/EveryActorRequiresTime:
+  Enabled: false
+
+# RunnerReturnHash fires on private helper methods inside runner modules
+# (false positives — the public runner methods all return a Hash).
+Legion/Extension/RunnerReturnHash:
+  Enabled: false
+
+# TaxonomyEnum validates LLM request types; here `type:` is an agentic-memory
+# trace type (:episodic/:procedural) passed to store_trace, not an LLM type.
+Legion/Llm/TaxonomyEnum:
+  Enabled: false
+
+Metrics/CyclomaticComplexity:
+  Max: 25
+Metrics/PerceivedComplexity:
+  Max: 25
