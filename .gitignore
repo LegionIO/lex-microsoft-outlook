@@ -3,3 +3,5 @@
 vendor/
 /pkg/
 .sandcastle/.env
+tmp/
+.remember/

@@ -2,8 +2,10 @@
 
 module Legion
   module Extensions
-    module Outlook
-      VERSION = '0.1.0'
+    module Microsoft
+      module Outlook
+        VERSION = '0.2.0'
+      end
     end
   end
 end

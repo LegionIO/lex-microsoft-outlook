@@ -1,71 +1,118 @@
 # frozen_string_literal: true
 
 # ---------------------------------------------------------------------------
-# Minimal Legion framework stubs — lets the gem load and tests run without
-# the full legionio runtime being installed.
+# Minimal Legion framework stubs — lets the gem load and tests run without the
+# full LegionIO runtime installed. Mirrors the approach used by
+# lex-microsoft_teams' spec_helper (legion-extensions is a core part of the
+# LegionIO gem, not a standalone gem, so it is stubbed here).
 # ---------------------------------------------------------------------------
 
-# Legion::Extensions namespace + stub Core module
+require 'faraday'
+require 'json'
+
+# --- Logging -----------------------------------------------------------------
 module Legion
-  module Extensions
-    module Core; end
+  module Logging
+    def self.debug(*); end
+    def self.info(*); end
+    def self.warn(*); end
+    def self.error(*); end
   end
 end
 
-# Settings stub — returns a nested hash for the outlook namespace.
-# Tests can override individual values via the OUTLOOK_SETTINGS constant.
+# --- Settings ----------------------------------------------------------------
+# Emulates the scoped-settings hash a nested extension resolves to. Tests set
+# the outlook section via OutlookSpec.settings=.
+module OutlookSpec
+  class << self
+    attr_writer :settings # rubocop:disable ThreadSafety/ClassAndModuleAttributes
+
+    def settings
+      @settings ||= { auth: { qualifier: :delegated }, ingest: { enabled: false, store_traces: false } }
+    end
+
+    def reset!
+      @settings = nil
+    end
+  end
+end
+
+# --- Extensions framework stubs ---------------------------------------------
 module Legion
-  module Settings
-    DEFAULTS = {
-      outlook: {
-        auth:   { qualifier: :delegated },
-        ingest: { enabled: false, store_traces: false },
-        client: { retry_count: 3, retry_wait: 0.5,
-                  throttle_threshold: 10, throttle_window: 60 }
-      }
-    }.freeze
+  module Extensions
+    module Core; end
 
-    class << self
-      def [](key)
-        store[key]
+    module Definitions
+      def definition(method_name, **opts)
+        @_definitions ||= {}
+        @_definitions[method_name.to_sym] = opts
       end
 
-      # Allow tests to override a top-level namespace.
-      def stub!(namespace, value)
-        @store = store.merge(namespace => value)
+      def definitions
+        @_definitions || {}
       end
+    end
 
-      def reset!
-        @store = nil
+    module Helpers
+      # Provides the scoped `settings`, `log`, and cache stubs every runner /
+      # helper expects from the real Helpers::Lex mixin.
+      module Lex
+        def settings
+          OutlookSpec.settings
+        end
+
+        def log
+          Legion::Logging
+        end
+
+        def handle_exception(_error, **opts); end
+
+        def cache_connected?
+          false
+        end
       end
+    end
 
-      private
+    module Actors
+      class Every
+        include Legion::Extensions::Helpers::Lex
 
-      def store
-        @store || DEFAULTS
+        def initialize(**); end
       end
     end
   end
 end
 
-# Logging stub — no-ops; tests can spy if needed.
-module Legion
-  module Logging
-    def self.debug(msg); end
-    def self.info(msg);  end
-    def self.warn(msg);  end
-    def self.error(msg); end
-  end
-end
+# Give every module a no-op `definition` so top-level DSL calls resolve even
+# before a module extends Definitions (matches teams' spec_helper).
+Module.include(Legion::Extensions::Definitions)
 
-# lex-identity-entra stub — token manager
+# --- lex-identity-entra TokenManager stub -----------------------------------
 module Legion
   module Extensions
-    module IdentityEntra
-      module Helpers
-        module TokenManager
-          def self.load_token(qualifier)
-            "stub_token_for_#{qualifier}"
+    module Identity
+      module Entra
+        module Helpers
+          module TokenManager
+            class << self
+              attr_accessor :stubbed_tokens, :stubbed_authenticated # rubocop:disable ThreadSafety/ClassAndModuleAttributes
+
+              def load_token(qualifier)
+                (stubbed_tokens || {}).fetch(qualifier, "stub_token_for_#{qualifier}")
+              end
+
+              def authenticated?(qualifier)
+                store = stubbed_authenticated
+                return true if store.nil?
+
+                store.fetch(qualifier, false)
+              end
+
+              def reset!
+                @stubbed_tokens = nil
+                @stubbed_authenticated = nil
+              end
+            end
           end
         end
       end
@@ -74,25 +121,25 @@ module Legion
 end
 
 # ---------------------------------------------------------------------------
-# Now load the gem itself (all requires flow from here).
+# Load the gem.
 # ---------------------------------------------------------------------------
-require 'faraday'
-require_relative '../lib/legion/extensions/outlook'
+$LOAD_PATH.unshift(File.expand_path('../lib', __dir__))
+require 'legion/extensions/microsoft/outlook'
 
 RSpec.configure do |config|
   config.expect_with :rspec do |expectations|
     expectations.include_chain_clauses_in_custom_matcher_descriptions = true
   end
-
   config.mock_with :rspec do |mocks|
     mocks.verify_partial_doubles = true
   end
-
   config.shared_context_metadata_behavior = :apply_to_host_groups
   config.filter_run_when_matching :focus
-  config.warnings = true
   config.order = :random
   Kernel.srand config.seed
 
-  config.after { Legion::Settings.reset! }
+  config.after do
+    OutlookSpec.reset!
+    Legion::Extensions::Identity::Entra::Helpers::TokenManager.reset!
+  end
 end
