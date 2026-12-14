@@ -45,5 +45,5 @@ Gem::Specification.new do |spec|
   # Explicitly NOT snappy.
 
   spec.add_development_dependency 'rspec', '~> 3.12'
-  spec.add_development_dependency 'webmock', '~> 4.2'
+  spec.add_development_dependency 'webmock', '~> 5.1'
 end
